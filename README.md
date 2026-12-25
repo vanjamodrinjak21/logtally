@@ -8,3 +8,9 @@ logtally app.log other.log
 ```
 
 It prints the 20 most frequent patterns. Use `-n <count>` to print a different number, for example `logtally -n 5 app.log`. It has no dependencies.
+
+## Options
+
+- `-n <count>`: print `<count>` patterns instead of 20.
+- `-h`, `--help`: print a short usage summary and exit.
+- `-V`, `--version`: print the program name and version (for example `logtally 0.1.0`) and exit.

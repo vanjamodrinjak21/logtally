@@ -4,6 +4,41 @@ use std::process::ExitCode;
 
 const TOP: usize = 20;
 
+const USAGE: &str = "\
+Usage: logtally [-n <count>] [file...]
+
+Counts log lines per pattern and prints the most frequent ones.
+Reads standard input when no file is given.
+
+Options:
+  -n <count>       Print <count> patterns instead of 20
+  -h, --help     Print this help and exit
+  -V, --version  Print the version and exit
+";
+
+/// A request to print information instead of counting lines.
+#[derive(Debug, PartialEq)]
+enum Info {
+    Help,
+    Version,
+}
+
+/// Finds `-h`/`--help` or `-V`/`--version`, ignoring the value that follows `-n`.
+fn info_request(args: &[OsString]) -> Option<Info> {
+    let mut it = args.iter();
+    while let Some(arg) = it.next() {
+        match arg.to_str() {
+            Some("-n") => {
+                it.next();
+            }
+            Some("-h") | Some("--help") => return Some(Info::Help),
+            Some("-V") | Some("--version") => return Some(Info::Version),
+            _ => {}
+        }
+    }
+    None
+}
+
 fn main() -> ExitCode {
     match run() {
         Ok(()) => ExitCode::SUCCESS,
@@ -45,8 +80,19 @@ fn parse_args<I: IntoIterator<Item = OsString>>(args: I) -> Result<Args, String>
 }
 
 fn run() -> io::Result<()> {
-    let args = parse_args(std::env::args_os().skip(1))
-        .map_err(|m| io::Error::new(io::ErrorKind::InvalidInput, m))?;
+    let raw: Vec<OsString> = std::env::args_os().skip(1).collect();
+    match info_request(&raw) {
+        Some(Info::Help) => {
+            write!(io::stdout().lock(), "{USAGE}")?;
+            return Ok(());
+        }
+        Some(Info::Version) => {
+            writeln!(io::stdout().lock(), "logtally {}", env!("CARGO_PKG_VERSION"))?;
+            return Ok(());
+        }
+        None => {}
+    }
+    let args = parse_args(raw).map_err(|m| io::Error::new(io::ErrorKind::InvalidInput, m))?;
     let mut data = Vec::new();
     if args.files.is_empty() {
         io::stdin().read_to_end(&mut data)?;
@@ -99,5 +145,26 @@ mod tests {
         assert!(parse(&["-n"]).is_err());
         assert!(parse(&["-n", "-3"]).is_err());
         assert!(parse(&["-n", "many"]).is_err());
+    }
+
+    fn info(args: &[&str]) -> Option<Info> {
+        let owned: Vec<OsString> = args.iter().map(|s| OsString::from(*s)).collect();
+        info_request(&owned)
+    }
+
+    #[test]
+    fn help_and_version_flags_are_detected() {
+        assert_eq!(info(&["--help"]), Some(Info::Help));
+        assert_eq!(info(&["app.log", "-h"]), Some(Info::Help));
+        assert_eq!(info(&["--version"]), Some(Info::Version));
+        assert_eq!(info(&["-V", "app.log"]), Some(Info::Version));
+    }
+
+    #[test]
+    fn no_info_flag_means_normal_run() {
+        assert_eq!(info(&[]), None);
+        assert_eq!(info(&["-n", "5", "app.log"]), None);
+        // The value after -n is a count, not a flag.
+        assert_eq!(info(&["-n", "--help"]), None);
     }
 }

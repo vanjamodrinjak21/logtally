@@ -1,7 +1,7 @@
 # Tasks
 
 - [x] Add a `-n <count>` option that sets how many patterns are printed, with a test for parsing it
-- [ ] Add `--help` and `--version` options and describe them in README.md
+- [x] Add `--help` and `--version` options and describe them in README.md
 - [ ] Include the file name in the error message when a file cannot be read
 - [ ] Print a clear error for unknown options instead of treating them as file names
 - [ ] Add a `--min <count>` option that hides patterns seen fewer times, with a test
