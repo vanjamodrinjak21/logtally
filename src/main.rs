@@ -1,5 +1,6 @@
 use std::ffi::OsString;
 use std::io::{self, Read, Write};
+use std::path::Path;
 use std::process::ExitCode;
 
 const TOP: usize = 20;
@@ -79,6 +80,13 @@ fn parse_args<I: IntoIterator<Item = OsString>>(args: I) -> Result<Args, String>
     Ok(Args { top, files })
 }
 
+/// Reads a whole file, naming it in the error so the user knows which input failed.
+fn read_file(path: &OsString) -> io::Result<Vec<u8>> {
+    std::fs::read(path).map_err(|e| {
+        io::Error::new(e.kind(), format!("{}: {e}", Path::new(path).display()))
+    })
+}
+
 fn run() -> io::Result<()> {
     let raw: Vec<OsString> = std::env::args_os().skip(1).collect();
     match info_request(&raw) {
@@ -98,7 +106,7 @@ fn run() -> io::Result<()> {
         io::stdin().read_to_end(&mut data)?;
     }
     for f in args.files {
-        data.extend(std::fs::read(f)?);
+        data.extend(read_file(&f)?);
         data.push(b'\n');
     }
     let text = String::from_utf8_lossy(&data);
@@ -158,6 +166,13 @@ mod tests {
         assert_eq!(info(&["app.log", "-h"]), Some(Info::Help));
         assert_eq!(info(&["--version"]), Some(Info::Version));
         assert_eq!(info(&["-V", "app.log"]), Some(Info::Version));
+    }
+
+    #[test]
+    fn unreadable_file_error_names_the_file() {
+        let name = "definitely-missing-logtally-input.log";
+        let err = read_file(&OsString::from(name)).unwrap_err();
+        assert!(err.to_string().contains(name), "message was: {err}");
     }
 
     #[test]
