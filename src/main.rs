@@ -59,7 +59,8 @@ struct Args {
     files: Vec<OsString>,
 }
 
-/// Parses `[-n <count>] [file...]`. Anything that is not `-n` is a file name.
+/// Parses `[-n <count>] [file...]`. Any other argument starting with `-` is an
+/// unknown option; everything else is a file name. A lone `-` is a file name.
 fn parse_args<I: IntoIterator<Item = OsString>>(args: I) -> Result<Args, String> {
     let mut top = TOP;
     let mut files = Vec::new();
@@ -73,6 +74,11 @@ fn parse_args<I: IntoIterator<Item = OsString>>(args: I) -> Result<Args, String>
             top = text
                 .parse()
                 .map_err(|_| format!("invalid -n count: {text}"))?;
+        } else if arg.to_string_lossy().starts_with('-') && arg != "-" {
+            return Err(format!(
+                "unknown option '{}' (see --help for usage)",
+                arg.to_string_lossy()
+            ));
         } else {
             files.push(arg);
         }
@@ -146,6 +152,18 @@ mod tests {
             })
         );
         assert_eq!(parse(&["a.log", "-n", "0"]).map(|a| a.top), Ok(0));
+    }
+
+    #[test]
+    fn unknown_option_is_an_error_not_a_file() {
+        let err = parse(&["--frobnicate", "app.log"]).unwrap_err();
+        assert!(err.contains("--frobnicate"), "message was: {err}");
+        assert!(parse(&["-x"]).is_err());
+        // A lone dash still means a file (standard input) and is not an option.
+        assert_eq!(
+            parse(&["-"]),
+            Ok(Args { top: TOP, files: vec![OsString::from("-")] })
+        );
     }
 
     #[test]
