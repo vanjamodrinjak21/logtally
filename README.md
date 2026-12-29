@@ -12,5 +12,6 @@ It prints the 20 most frequent patterns. Use `-n <count>` to print a different n
 ## Options
 
 - `-n <count>`: print `<count>` patterns instead of 20.
+- `--min <count>`: hide patterns seen fewer than `<count>` times.
 - `-h`, `--help`: print a short usage summary and exit.
 - `-V`, `--version`: print the program name and version (for example `logtally 0.1.0`) and exit.

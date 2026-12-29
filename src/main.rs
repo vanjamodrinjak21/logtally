@@ -6,13 +6,14 @@ use std::process::ExitCode;
 const TOP: usize = 20;
 
 const USAGE: &str = "\
-Usage: logtally [-n <count>] [file...]
+Usage: logtally [-n <count>] [--min <count>] [file...]
 
 Counts log lines per pattern and prints the most frequent ones.
 Reads standard input when no file is given.
 
 Options:
   -n <count>       Print <count> patterns instead of 20
+  --min <count>    Hide patterns seen fewer than <count> times
   -h, --help     Print this help and exit
   -V, --version  Print the version and exit
 ";
@@ -24,12 +25,12 @@ enum Info {
     Version,
 }
 
-/// Finds `-h`/`--help` or `-V`/`--version`, ignoring the value that follows `-n`.
+/// Finds `-h`/`--help` or `-V`/`--version`, ignoring the value that follows `-n` or `--min`.
 fn info_request(args: &[OsString]) -> Option<Info> {
     let mut it = args.iter();
     while let Some(arg) = it.next() {
         match arg.to_str() {
-            Some("-n") => {
+            Some("-n") | Some("--min") => {
                 it.next();
             }
             Some("-h") | Some("--help") => return Some(Info::Help),
@@ -56,13 +57,15 @@ fn main() -> ExitCode {
 #[derive(Debug, PartialEq)]
 struct Args {
     top: usize,
+    min: usize,
     files: Vec<OsString>,
 }
 
-/// Parses `[-n <count>] [file...]`. Any other argument starting with `-` is an
-/// unknown option; everything else is a file name. A lone `-` is a file name.
+/// Parses `[-n <count>] [--min <count>] [file...]`. Any other argument starting with `-`
+/// is an unknown option; everything else is a file name. A lone `-` is a file name.
 fn parse_args<I: IntoIterator<Item = OsString>>(args: I) -> Result<Args, String> {
     let mut top = TOP;
+    let mut min = 0;
     let mut files = Vec::new();
     let mut it = args.into_iter();
     while let Some(arg) = it.next() {
@@ -74,6 +77,14 @@ fn parse_args<I: IntoIterator<Item = OsString>>(args: I) -> Result<Args, String>
             top = text
                 .parse()
                 .map_err(|_| format!("invalid -n count: {text}"))?;
+        } else if arg.to_str() == Some("--min") {
+            let value = it.next().ok_or_else(|| "--min needs a count".to_string())?;
+            let text = value
+                .to_str()
+                .ok_or_else(|| "--min count is not valid UTF-8".to_string())?;
+            min = text
+                .parse()
+                .map_err(|_| format!("invalid --min count: {text}"))?;
         } else if arg.to_string_lossy().starts_with('-') && arg != "-" {
             return Err(format!(
                 "unknown option '{}' (see --help for usage)",
@@ -83,7 +94,7 @@ fn parse_args<I: IntoIterator<Item = OsString>>(args: I) -> Result<Args, String>
             files.push(arg);
         }
     }
-    Ok(Args { top, files })
+    Ok(Args { top, min, files })
 }
 
 /// Reads a whole file, naming it in the error so the user knows which input failed.
@@ -119,6 +130,7 @@ fn run() -> io::Result<()> {
     let mut out = io::stdout().lock();
     for (pattern, count) in logtally::tally(text.lines())
         .into_iter()
+        .filter(|(_, count)| *count >= args.min)
         .take(args.top)
     {
         writeln!(out, "{count:>7}  {pattern}")?;
@@ -138,8 +150,21 @@ mod tests {
     fn defaults_to_top_twenty_without_n() {
         assert_eq!(
             parse(&["app.log"]),
-            Ok(Args { top: TOP, files: vec![OsString::from("app.log")] })
+            Ok(Args { top: TOP, min: 0, files: vec![OsString::from("app.log")] })
         );
+    }
+
+    #[test]
+    fn parses_min_count() {
+        assert_eq!(
+            parse(&["--min", "3", "-n", "5", "app.log"]),
+            Ok(Args { top: 5, min: 3, files: vec![OsString::from("app.log")] })
+        );
+        assert!(parse(&["--min"]).is_err());
+        assert!(parse(&["--min", "-1"]).is_err());
+        assert!(parse(&["--min", "few"]).is_err());
+        // The value after --min is a count, not a flag.
+        assert_eq!(info(&["--min", "--help"]), None);
     }
 
     #[test]
@@ -148,6 +173,7 @@ mod tests {
             parse(&["-n", "5", "a.log", "b.log"]),
             Ok(Args {
                 top: 5,
+                min: 0,
                 files: vec![OsString::from("a.log"), OsString::from("b.log")],
             })
         );
@@ -162,7 +188,7 @@ mod tests {
         // A lone dash still means a file (standard input) and is not an option.
         assert_eq!(
             parse(&["-"]),
-            Ok(Args { top: TOP, files: vec![OsString::from("-")] })
+            Ok(Args { top: TOP, min: 0, files: vec![OsString::from("-")] })
         );
     }
 

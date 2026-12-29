@@ -4,7 +4,7 @@
 - [x] Add `--help` and `--version` options and describe them in README.md
 - [x] Include the file name in the error message when a file cannot be read
 - [x] Print a clear error for unknown options instead of treating them as file names
-- [ ] Add a `--min <count>` option that hides patterns seen fewer times, with a test
+- [x] Add a `--min <count>` option that hides patterns seen fewer times, with a test
 - [ ] Remove ANSI colour codes from lines before grouping them, with a test
 - [ ] Treat long hexadecimal ids without digits, such as `deadbeef`, as ids, with a test
 - [ ] Add a `--percent` option that also prints each pattern's share of all lines, with a test
