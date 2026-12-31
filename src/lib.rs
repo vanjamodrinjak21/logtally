@@ -2,7 +2,16 @@
 
 use std::collections::HashMap;
 
-/// Replaces every word part that contains a digit with `#`, so similar lines become equal.
+/// Shortest run of hex letters that is treated as an id even without digits (e.g. `deadbeef`).
+const MIN_HEX_ID_LEN: usize = 8;
+
+/// True for a long word made only of hex digits, such as `deadbeef`.
+fn is_hex_id(word: &str) -> bool {
+    word.len() >= MIN_HEX_ID_LEN && word.chars().all(|c| c.is_ascii_hexdigit())
+}
+
+/// Replaces every word part that contains a digit, or is a long hex id, with `#`,
+/// so similar lines become equal.
 pub fn pattern(line: &str) -> String {
     let mut out = String::new();
     let mut word = String::new();
@@ -11,7 +20,7 @@ pub fn pattern(line: &str) -> String {
             word.push(c);
             continue;
         }
-        if word.contains(|c: char| c.is_ascii_digit()) {
+        if word.contains(|c: char| c.is_ascii_digit()) || is_hex_id(&word) {
             out.push('#');
         } else {
             out.push_str(&word);
@@ -69,6 +78,16 @@ mod tests {
     fn numbers_and_ids_become_placeholders() {
         assert_eq!(pattern("GET /user/42 took 13ms"), "GET /user/# took #");
         assert_eq!(pattern("no digits here"), "no digits here");
+    }
+
+    #[test]
+    fn long_hex_ids_without_digits_become_placeholders() {
+        assert_eq!(pattern("deadbeef"), "#");
+        assert_eq!(pattern("session deadbeef ended"), "session # ended");
+        assert_eq!(pattern("trace CAFEBABE_x"), "trace #_x");
+        // Short hex words and long non-hex words are left alone.
+        assert_eq!(pattern("facade"), "facade");
+        assert_eq!(pattern("introduction"), "introduction");
     }
 
     #[test]
