@@ -7,7 +7,7 @@
 - [x] Add a `--min <count>` option that hides patterns seen fewer times, with a test
 - [x] Remove ANSI colour codes from lines before grouping them, with a test
 - [x] Treat long hexadecimal ids without digits, such as `deadbeef`, as ids, with a test
-- [ ] Add a `--percent` option that also prints each pattern's share of all lines, with a test
+- [x] Add a `--percent` option that also prints each pattern's share of all lines, with a test
 - [ ] Add a `--example` option that prints the first original line of each pattern, with a test
 - [ ] Add a `--grep <text>` option that only counts lines containing the text, with a test
 - [ ] Add a `--json` option that prints the result as JSON with correct escaping, with a test

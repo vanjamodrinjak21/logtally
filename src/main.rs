@@ -6,7 +6,7 @@ use std::process::ExitCode;
 const TOP: usize = 20;
 
 const USAGE: &str = "\
-Usage: logtally [-n <count>] [--min <count>] [file...]
+Usage: logtally [-n <count>] [--min <count>] [--percent] [file...]
 
 Counts log lines per pattern and prints the most frequent ones.
 Reads standard input when no file is given.
@@ -14,6 +14,7 @@ Reads standard input when no file is given.
 Options:
   -n <count>       Print <count> patterns instead of 20
   --min <count>    Hide patterns seen fewer than <count> times
+  --percent        Also print each pattern's share of all lines
   -h, --help     Print this help and exit
   -V, --version  Print the version and exit
 ";
@@ -58,18 +59,22 @@ fn main() -> ExitCode {
 struct Args {
     top: usize,
     min: usize,
+    percent: bool,
     files: Vec<OsString>,
 }
 
-/// Parses `[-n <count>] [--min <count>] [file...]`. Any other argument starting with `-`
-/// is an unknown option; everything else is a file name. A lone `-` is a file name.
+/// Parses `[-n <count>] [--min <count>] [--percent] [file...]`. Any other argument starting
+/// with `-` is an unknown option; everything else is a file name. A lone `-` is a file name.
 fn parse_args<I: IntoIterator<Item = OsString>>(args: I) -> Result<Args, String> {
     let mut top = TOP;
     let mut min = 0;
+    let mut percent = false;
     let mut files = Vec::new();
     let mut it = args.into_iter();
     while let Some(arg) = it.next() {
-        if arg.to_str() == Some("-n") {
+        if arg.to_str() == Some("--percent") {
+            percent = true;
+        } else if arg.to_str() == Some("-n") {
             let value = it.next().ok_or_else(|| "-n needs a count".to_string())?;
             let text = value
                 .to_str()
@@ -94,7 +99,16 @@ fn parse_args<I: IntoIterator<Item = OsString>>(args: I) -> Result<Args, String>
             files.push(arg);
         }
     }
-    Ok(Args { top, min, files })
+    Ok(Args { top, min, percent, files })
+}
+
+/// Share of `count` in `total`, as a percentage. An empty input has a share of 0.
+fn percent_of(count: usize, total: usize) -> f64 {
+    if total == 0 {
+        0.0
+    } else {
+        count as f64 * 100.0 / total as f64
+    }
 }
 
 /// Reads a whole file, naming it in the error so the user knows which input failed.
@@ -127,13 +141,21 @@ fn run() -> io::Result<()> {
         data.push(b'\n');
     }
     let text = String::from_utf8_lossy(&data);
+    let rows = logtally::tally(text.lines());
+    // The share is of all counted lines, so it is taken before --min and -n filter the rows.
+    let total: usize = rows.iter().map(|(_, count)| count).sum();
     let mut out = io::stdout().lock();
-    for (pattern, count) in logtally::tally(text.lines())
+    for (pattern, count) in rows
         .into_iter()
         .filter(|(_, count)| *count >= args.min)
         .take(args.top)
     {
-        writeln!(out, "{count:>7}  {pattern}")?;
+        if args.percent {
+            let share = percent_of(count, total);
+            writeln!(out, "{count:>7}  {share:>5.1}%  {pattern}")?;
+        } else {
+            writeln!(out, "{count:>7}  {pattern}")?;
+        }
     }
     Ok(())
 }
@@ -150,15 +172,40 @@ mod tests {
     fn defaults_to_top_twenty_without_n() {
         assert_eq!(
             parse(&["app.log"]),
-            Ok(Args { top: TOP, min: 0, files: vec![OsString::from("app.log")] })
+            Ok(Args { top: TOP, min: 0, percent: false, files: vec![OsString::from("app.log")] })
         );
+    }
+
+    #[test]
+    fn parses_percent_flag() {
+        assert_eq!(
+            parse(&["--percent", "-n", "3", "app.log"]),
+            Ok(Args { top: 3, min: 0, percent: true, files: vec![OsString::from("app.log")] })
+        );
+        assert_eq!(parse(&["--percent"]).map(|a| a.percent), Ok(true));
+        // The flag takes no value, so a following file name stays a file.
+        assert_eq!(
+            parse(&["--percent", "a.log"]),
+            Ok(Args { top: TOP, min: 0, percent: true, files: vec![OsString::from("a.log")] })
+        );
+    }
+
+    #[test]
+    fn percent_is_share_of_total_and_zero_for_empty_input() {
+        assert_eq!(percent_of(1, 4), 25.0);
+        assert_eq!(percent_of(3, 3), 100.0);
+        assert_eq!(percent_of(0, 0), 0.0);
+        let rows = logtally::tally(["error 1", "ok", "error 2", "", "ok"]);
+        let total: usize = rows.iter().map(|(_, c)| c).sum();
+        assert_eq!(total, 4);
+        assert_eq!(format!("{:.1}", percent_of(rows[0].1, total)), "50.0");
     }
 
     #[test]
     fn parses_min_count() {
         assert_eq!(
             parse(&["--min", "3", "-n", "5", "app.log"]),
-            Ok(Args { top: 5, min: 3, files: vec![OsString::from("app.log")] })
+            Ok(Args { top: 5, min: 3, percent: false, files: vec![OsString::from("app.log")] })
         );
         assert!(parse(&["--min"]).is_err());
         assert!(parse(&["--min", "-1"]).is_err());
@@ -174,6 +221,7 @@ mod tests {
             Ok(Args {
                 top: 5,
                 min: 0,
+                percent: false,
                 files: vec![OsString::from("a.log"), OsString::from("b.log")],
             })
         );
@@ -188,7 +236,7 @@ mod tests {
         // A lone dash still means a file (standard input) and is not an option.
         assert_eq!(
             parse(&["-"]),
-            Ok(Args { top: TOP, min: 0, files: vec![OsString::from("-")] })
+            Ok(Args { top: TOP, min: 0, percent: false, files: vec![OsString::from("-")] })
         );
     }
 
